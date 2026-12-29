@@ -17,9 +17,13 @@ const SAMPLE = (() => {
   const counts = [12, 15, 9, 11, 18, 7, 13, 10, 16, 11];
   for (let d = 9; d >= 0; d--) {
     const start = base.getTime() - d * 86400000;
+    // a few sessions that ended early (minutes actually counted); the rest are full 2 hours
+    const shortMin = { 0: 50, 2: 40, 5: 20 }[d];
+    const durMs = (shortMin || 120) * 60000;
+    const n = shortMin ? { 0: 6, 2: 3, 5: 1 }[d] : counts[d];
     const taps = []; let t = 0;
-    for (let i = 0; i < counts[d]; i++) { t += 3 + Math.random() * 9; taps.push(Math.round(t * 60000)); }
-    out.push({ id: 's' + d, startTs: start, endTs: start + 7200000, durationMs: 7200000, taps, count: counts[d], note: d === 0 ? '饭后，宝宝很活跃' : '' });
+    for (let i = 0; i < n; i++) { t += 3 + Math.random() * 9; taps.push(Math.round(t * 60000)); }
+    out.push({ id: 's' + d, startTs: start, endTs: start + durMs, plannedMs: 7200000, actualMs: durMs, taps, count: n, note: d === 0 ? '饭后，宝宝很活跃' : '' });
   }
   return out;
 })();
