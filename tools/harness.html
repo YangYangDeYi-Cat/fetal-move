@@ -31,6 +31,15 @@ const SAMPLE = (() => {
 f.addEventListener('load', async () => {
   const w = f.contentWindow, d = w.document;
   w.confirm = () => true;
+  if (step === 'full' && !params.has('h')) {
+    // a free-mode session that started 2 h 5 min ago with 11 taps
+    const startTs = Date.now() - 125 * 60000;
+    w.localStorage.setItem('fm.state.v1', JSON.stringify({ startTs, durationMs: null, pausedTotal: 0, pauseStart: null, twoHourDone: false,
+      taps: [5, 14, 19, 33, 41, 58, 66, 79, 90, 101, 118].map(m => m * 60000) }));
+    params.set('h', '1');
+    f.src = '../index.html?h=' + step;
+    return;
+  }
   if ((step === 'history' || step === 'result') && !params.has('h')) {
     w.localStorage.setItem('fm.sessions.v1', JSON.stringify(SAMPLE));
     params.set('h', '1');
@@ -38,10 +47,12 @@ f.addEventListener('load', async () => {
     return;
   }
   await wait(50);
+  if (step === 'full') { await wait(1200); return; }
   if (step === 'home') return;
   if (step === 'history') { d.querySelector('#b-history').click(); await wait(300); return; }
   if (step === 'result') { d.querySelector('#b-history').click(); await wait(200); d.querySelector('.row').click(); await wait(300); return; }
 
+  if (step === 'count') { d.querySelector('#pills-dur .pill[data-min="120"]').click(); await wait(50); }
   d.querySelector('#b-start').click();
   await wait(100);
   const zone = d.querySelector('#tapzone');
@@ -51,6 +62,7 @@ f.addEventListener('load', async () => {
   }
   await wait(600);
   if (step === 'paused') { d.querySelector('#b-pause').click(); await wait(1300); }
+  if (step === 'freeend') { d.querySelector('#b-end').click(); await wait(400); }
 });
 </script>
 </body></html>

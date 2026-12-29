@@ -52,9 +52,17 @@ button{font:inherit; color:inherit; background:none; border:0; padding:0; cursor
 .today .stat{flex:1;}
 .today .num{font-size:34px; font-weight:600; line-height:1.1;}
 .today .num small{font-size:14px; color:var(--muted); font-weight:400; margin-left:4px;}
-.pills{display:flex; gap:10px;}
-.pill{flex:1; padding:12px 0; border-radius:14px; background:var(--panel); color:var(--muted); text-align:center; font-size:16px; border:1.5px solid transparent;}
+.pills{display:flex; gap:10px; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; scrollbar-width:none;}
+.pills::-webkit-scrollbar{display:none;}
+.pill{flex:none; min-width:72px; padding:12px 18px; border-radius:14px; background:var(--bg); color:var(--muted); text-align:center; font-size:16px; border:1.5px solid transparent;}
 .pill.on{border-color:var(--accent); color:var(--accent); background:rgba(242,184,162,.08);}
+.pill.custom-pill{color:var(--text);}
+.custom{display:none; gap:10px; margin-top:12px; align-items:center;}
+.custom.show{display:flex;}
+.custom input{flex:1; min-width:0; padding:12px 14px; border-radius:14px; border:1.5px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; -webkit-user-select:text; user-select:text;}
+.custom input:focus{outline:none; border-color:var(--accent);}
+.custom span{color:var(--muted);}
+.custom button{padding:12px 20px; border-radius:14px; background:var(--accent); color:#1a120e; font-weight:600;}
 #b-start{
   display:block; width:calc(100% - 32px); margin:8px 16px 0; padding:26px 0; border-radius:26px;
   background:var(--accent); color:#1a120e; font-size:24px; font-weight:600;
@@ -75,6 +83,7 @@ body.dimmed #dim{opacity:.6;}
 #c-count .unit{font-size:22px; color:var(--muted); margin-left:8px;}
 #c-remain{display:block; font-size:30px; font-variant-numeric:tabular-nums; margin-top:6px;}
 #c-elapsed{display:block; color:var(--muted); font-size:15px; margin-top:4px; font-variant-numeric:tabular-nums;}
+#c-elapsed.full{color:var(--accent); font-size:18px;}
 #c-ten{display:block; color:var(--accent); font-size:15px; margin-top:6px; min-height:18px;}
 .bar{position:relative; height:6px; margin:16px 36px 0; background:var(--panel2); border-radius:3px;}
 #c-fill{position:absolute; left:0; top:0; bottom:0; width:0; background:var(--accent); border-radius:3px;}
@@ -105,6 +114,7 @@ body.dimmed #dim{opacity:.6;}
 }
 .controls button .i{font-size:20px;}
 .controls button:active{background:var(--panel2);}
+#b-end.glow{background:var(--warn); color:#1a120e;}
 #b-undo{position:relative; overflow:hidden; color:var(--muted);}
 #b-undo .fill{position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(242,184,162,.18);}
 #b-undo.holding .fill{animation:hold .55s linear forwards;}
@@ -189,11 +199,12 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
       </div>
     </div>
     <div class="card">
-      <h2>每次计数时长</h2>
-      <div class="pills" id="pills-dur">
-        <button class="pill" data-min="30">30 分钟</button>
-        <button class="pill" data-min="60">1 小时</button>
-        <button class="pill on" data-min="120">2 小时</button>
+      <h2>每次计数时长（会记住上次的选择）</h2>
+      <div class="pills" id="pills-dur"></div>
+      <div class="custom" id="dur-custom">
+        <input id="dur-input" type="number" inputmode="numeric" min="1" max="720" step="1" placeholder="输入分钟数，例如 100">
+        <span>分钟</span>
+        <button id="dur-ok">确定</button>
       </div>
     </div>
     <button id="b-start">开始计数</button>
@@ -295,6 +306,7 @@ let prefs = Object.assign({sound:true, dim:false, lockout:800}, load(K_PREFS, {}
 function savePrefs(){ save(K_PREFS, prefs); }
 let sessions = load(K_SES, []).map(norm);
 let st = load(K_STATE, null);   // 进行中的计数
+if(st && !(st.durationMs>0)) st.durationMs=Infinity;   // 不限时长（存盘时 Infinity 会变成 null）
 let current = null;             // 结果页正在查看的记录
 let trendMode = 'session';
 
@@ -306,7 +318,7 @@ function dayKey(ts){ const d=new Date(ts); return d.getFullYear()+'-'+pad(d.getM
 function fmtDay(ts){ const d=new Date(ts); return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日'; }
 function fmtTime(ts){ const d=new Date(ts); return pad(d.getHours())+':'+pad(d.getMinutes()); }
 function fmtRange(s){ return fmtTime(s.startTs)+' – '+fmtTime(s.endTs); }
-function durLabel(min){ return min>=60 ? (min/60)+' 小时' : min+' 分钟'; }
+function durLabel(min){ if(min<1) return '不足 1 分钟'; return min>=60 ? (min/60)+' 小时' : min+' 分钟'; }
 function fmtMinSec(ms){ const m=Math.floor(ms/60000), s=Math.floor(ms%60000/1000); return m>0 ? m+' 分 '+s+' 秒' : s+' 秒'; }
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),1800); }
 function show(id){ $$('.screen').forEach(s=>s.classList.toggle('active', s.id===id)); }
@@ -352,28 +364,42 @@ function tick(){
   if(!st || !$('#scr-count').classList.contains('active')) return;
   if(st.pauseStart){ $('#p-time').textContent=hmsShort(Date.now()-st.pauseStart); return; }
   const e=elapsedMs();
-  $('#c-remain').textContent=hmsShort(st.durationMs-e);
-  $('#c-elapsed').textContent='已进行 '+hms(e);
-  $('#c-fill').style.width=Math.min(100,e/st.durationMs*100)+'%';
+  if(isFree()){
+    $('#c-remain').textContent=hmsShort(e);
+    const left=REF_MINUTES*60000-e;
+    $('#c-elapsed').textContent = left>0 ? '已进行 · 距 2 小时还有 '+hmsShort(left) : '已满 2 小时，可以点「结束」';
+    $('#c-elapsed').classList.toggle('full', left<=0);
+    $('#c-fill').style.width=Math.min(100,e/(REF_MINUTES*60000)*100)+'%';
+    if(left<=0 && !st.twoHourDone){ st.twoHourDone=true; save(K_STATE, st); ensureAudio(); chime(); toast('已满 2 小时，可以结束了'); }
+    $('#b-end').classList.toggle('glow', !!st.twoHourDone);
+  }else{
+    $('#c-remain').textContent=hmsShort(st.durationMs-e);
+    $('#c-elapsed').textContent='已进行 '+hms(e);
+    $('#c-fill').style.width=Math.min(100,e/st.durationMs*100)+'%';
+  }
   if(e>=st.durationMs) finish(false);
 }
+function isFree(){ return !st || !isFinite(st.durationMs); }
 function renderCount(){
   const n=st.taps.length;
   $('#c-count').innerHTML=n+'<span class="unit">次</span>';
   $('#c-ten').textContent = n>=REF_COUNT ? '第 '+REF_COUNT+' 次用时 '+fmtMinSec(st.taps[REF_COUNT-1]) : '';
   const m=$('#c-mark10');
-  if(n>=REF_COUNT){ m.style.display='block'; m.style.left=(st.taps[REF_COUNT-1]/st.durationMs*100)+'%'; } else m.style.display='none';
+  const span=isFree()?REF_MINUTES*60000:st.durationMs;   // 进度条的总长度：不限时长时按 2 小时算
+  if(n>=REF_COUNT && st.taps[REF_COUNT-1]<=span){ m.style.display='block'; m.style.left=(st.taps[REF_COUNT-1]/span*100)+'%'; } else m.style.display='none';
+  $('#b-end').classList.toggle('glow', !!st.twoHourDone);
 }
 
 /* ---------- 开始 / 计数 / 结束 ---------- */
 function startSession(min){
   ensureAudio();
-  st={startTs:Date.now(), durationMs:min*60000, taps:[], pausedTotal:0, pauseStart:null};
+  st={startTs:Date.now(), durationMs:min>0?min*60000:Infinity, taps:[], pausedTotal:0, pauseStart:null};
   save(K_STATE, st);
   document.body.classList.toggle('dimmed', !!prefs.dim);
   $('#hint').classList.remove('hide'); setTimeout(()=>$('#hint').classList.add('hide'), 6000);
   $('#paused').classList.remove('show');
-  $('#c-remain').textContent=hmsShort(st.durationMs);
+  $('#c-remain').textContent=hmsShort(isFree()?0:st.durationMs);
+  $('#c-fill').style.width='0%'; $('#b-end').classList.remove('glow'); $('#c-elapsed').classList.remove('full');
   renderCount(); show('scr-count'); tick(); requestWake();
 }
 let lastTapAt=-1e9;
@@ -408,7 +434,7 @@ function finish(asked){
   if(!st) return;
   if(st.pauseStart){ st.pausedTotal+=Date.now()-st.pauseStart; st.pauseStart=null; }
   const now=Date.now(), actual=Math.min(elapsedMs(), st.durationMs);
-  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:st.durationMs, actualMs:actual, durationMs:actual, taps:st.taps.slice(), note:st.note||'' };
+  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:isFree()?0:st.durationMs, actualMs:actual, durationMs:actual, taps:st.taps.slice(), note:st.note||'' };
   s.count=s.taps.length;
   sessions.push(s); save(K_SES, sessions);
   st=null; localStorage.removeItem(K_STATE); releaseWake(); document.body.classList.remove('dimmed');
@@ -426,7 +452,8 @@ function norm(s){
 // 换算成 2 小时的次数：数满了就是实测值；提前结束的按平均速度推算；太短的不推算
 function twoHour(s){
   const min=s.actualMs/60000;
-  if(min>=REF_MINUTES-0.5) return {value:s.count, est:false};
+  // 数满 2 小时的，只统计前 2 小时内的胎动（超出的部分不计）
+  if(min>=REF_MINUTES-0.5) return {value:s.taps.filter(t=>t<=REF_MINUTES*60000).length, est:false};
   if(min>=MIN_EXTRAP_MIN) return {value:Math.round(s.count/min*REF_MINUTES), est:true};
   return null;
 }
@@ -442,13 +469,13 @@ function statusFor(s){
 function showResult(s, fresh){
   current=s;
   const min=Math.round(s.actualMs/60000), plannedMin=Math.round(s.plannedMs/60000), stt=statusFor(s), th=twoHour(s), b=distBuckets(s), mx=Math.max(1,Math.max.apply(null,b));
-  const early = s.actualMs < s.plannedMs-60000;
+  const planned=s.plannedMs>0, early = planned && s.actualMs < s.plannedMs-60000;
   const durText = early ? '实际 '+durLabel(min)+'（计划 '+durLabel(plannedMin)+'）' : durLabel(min);
-  const perHour=(s.count/(s.actualMs/3600000)).toFixed(1);
+  const perHour=s.actualMs>=60000 ? (s.count/(s.actualMs/3600000)).toFixed(1) : null;
   const estCard = (th && th.est)
     ? '<div class="est"><div class="t">推算满 2 小时约</div><div class="v">'+th.value+'<small>次</small></div>'+
       '<div class="d">按前 '+min+' 分钟平均每小时 '+perHour+' 次推算。胎动有时密集有时安静，推算值仅供参考，和实际数满 2 小时的结果可能不同。</div></div>'
-    : (early && plannedMin>=REF_MINUTES && min<MIN_EXTRAP_MIN
+    : ((early || !planned) && min<MIN_EXTRAP_MIN
       ? '<div class="est"><div class="t">本次只数了 '+min+' 分钟</div><div class="d" style="text-align:center">时间太短，推算 2 小时的误差会很大，所以没有推算。下次尽量数满 2 小时，或至少数 30 分钟。</div></div>'
       : '');
   const statusText = !th ? ''
@@ -461,7 +488,7 @@ function showResult(s, fresh){
     estCard+
     (stt ? '<div class="status '+stt+'">'+statusText+'</div>' : '')+
     '<div class="card" style="margin-top:16px"><h2>详情</h2>'+
-      (early ? '<div class="kv"><span class="muted">平均每小时</span><b>'+perHour+' 次</b></div>' : '')+
+      ((early || !planned) ? '<div class="kv"><span class="muted">平均每小时</span><b>'+(perHour?perHour+' 次':'—')+'</b></div>' : '')+
       '<div class="kv"><span class="muted">数到第 '+REF_COUNT+' 次用时</span><b>'+(s.count>=REF_COUNT?fmtMinSec(s.taps[REF_COUNT-1]):'未数到 '+REF_COUNT+' 次')+'</b></div>'+
       '<div class="kv"><span class="muted">平均每次间隔</span><b>'+(s.count>=2?fmtMinSec(s.taps[s.count-1]/(s.count-1)):'—')+'</b></div>'+
       '<h2 style="margin-top:16px">每 30 分钟的胎动次数</h2>'+
@@ -486,9 +513,32 @@ function renderHome(){
   $('#h-today-n').innerHTML=ts.reduce((a,s)=>a+s.count,0)+'<small>次胎动</small>';
   $('#h-today-s').innerHTML=ts.length+'<small>次记录</small>';
 }
-$$('#pills-dur .pill').forEach(p=>p.addEventListener('click', ()=>{ $$('#pills-dur .pill').forEach(x=>x.classList.remove('on')); p.classList.add('on'); }));
-function chosenMinutes(){ return Number($('#pills-dur .pill.on').dataset.min)||120; }
+const DUR_PRESETS=[0,15,20,30,45,60,90,120];   // 0 = 不限时长，手动结束
+function durName(min){ if(min===0) return '不限时长'; if(min<60) return min+' 分钟'; const h=min/60; return (Number.isInteger(h)?h:h.toFixed(1).replace(/\.0$/,''))+' 小时'; }
+function chosenMinutes(){ const v=Number(prefs.durationMin); return v>0?v:0; }
+function renderDurPills(){
+  const cur=chosenMinutes(), list=DUR_PRESETS.slice();
+  if(cur>0 && !list.includes(cur)) list.push(cur);
+  list.sort((a,b)=>a-b);
+  const box=$('#pills-dur');
+  box.innerHTML=list.map(m=>'<button class="pill'+(m===cur?' on':'')+'" data-min="'+m+'">'+durName(m)+'</button>').join('')+
+    '<button class="pill custom-pill" data-custom="1">自定义…</button>';
+  const on=box.querySelector('.pill.on');
+  if(on) box.scrollLeft=on.offsetLeft-(box.clientWidth-on.offsetWidth)/2;
+  $('#b-start').textContent=cur>0 ? '开始计数 · '+durName(cur) : '开始计数';
+  box.querySelectorAll('.pill').forEach(p=>p.addEventListener('click', ()=>{
+    if(p.dataset.custom){ $('#dur-custom').classList.add('show'); $('#dur-input').focus(); return; }
+    prefs.durationMin=Number(p.dataset.min); savePrefs(); renderDurPills();
+  }));
+}
+$('#dur-ok').addEventListener('click', ()=>{
+  const v=Math.round(Number($('#dur-input').value));
+  if(!(v>=1 && v<=720)){ toast('请输入 1 到 720 之间的分钟数'); return; }
+  prefs.durationMin=v; savePrefs(); $('#dur-input').value=''; $('#dur-custom').classList.remove('show'); renderDurPills();
+});
+$('#dur-input').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#dur-ok').click(); } });
 $('#b-start').addEventListener('click', ()=>startSession(chosenMinutes()));
+renderDurPills();
 $('#b-history').addEventListener('click', ()=>{ show('scr-history'); renderHistory(); });
 $('#hist-back').addEventListener('click', ()=>show('scr-home'));
 
@@ -516,6 +566,13 @@ $('#b-end').addEventListener('click', ()=>{
   if(e < st.durationMs-60000){
     const m=Math.round(e/60000);
     if(confirm('本次数了 '+m+' 分钟，还没到计划时长。结束并保存？\n（'+(m>=MIN_EXTRAP_MIN?'会按目前的速度推算满 2 小时的次数':'时间不足 '+MIN_EXTRAP_MIN+' 分钟，不做推算')+'）')) finish(true);
+    return;
+  }
+  if(isFree()){
+    const m=Math.round(e/60000);
+    let note='已数 '+m+' 分钟';
+    if(m<REF_MINUTES) note+= m>=MIN_EXTRAP_MIN ? '，不足 2 小时，会按目前的速度推算满 2 小时的次数' : '，时间不足 '+MIN_EXTRAP_MIN+' 分钟，不做推算';
+    if(confirm('结束并保存本次记录？\n（'+note+'）')) finish(true);
     return;
   }
   if(confirm('结束并保存本次记录？')) finish(true);
@@ -649,7 +706,7 @@ renderHome();
 if(st){
   if(elapsedMs()>=st.durationMs){ finish(false); }
   else {
-    $('#c-remain').textContent=hmsShort(st.durationMs-elapsedMs());
+    $('#c-remain').textContent=hmsShort(isFree()?elapsedMs():st.durationMs-elapsedMs());
     renderCount(); show('scr-count'); document.body.classList.toggle('dimmed', !!prefs.dim);
     if(st.pauseStart){ $('#paused').classList.add('show'); $('#b-pause').lastChild.textContent='已暂停'; }
     tick(); toast('已恢复上次未完成的计数');
