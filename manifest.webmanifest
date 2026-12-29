@@ -1,0 +1,15 @@
+{
+  "name": "胎动记",
+  "short_name": "胎动记",
+  "description": "侧卧数胎动的小工具：轻点屏幕记录每一次胎动，并保存历史与趋势。",
+  "lang": "zh-CN",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

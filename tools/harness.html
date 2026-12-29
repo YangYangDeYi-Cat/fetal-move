@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf8"><title>harness</title>
+<style>html,body{margin:0;background:#333;}iframe{width:390px;height:844px;border:0;display:block;}</style>
+</head><body>
+<iframe id="f" src="../index.html"></iframe>
+<script>
+// Screenshot harness: ?step=home|count|paused|result|history
+const params = new URLSearchParams(location.search);
+const step = params.get('step') || 'home';
+const f = document.getElementById('f');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// sample history for the history / result shots
+const SAMPLE = (() => {
+  const out = [];
+  const base = new Date(); base.setHours(21, 30, 0, 0);
+  const counts = [12, 15, 9, 11, 18, 7, 13, 10, 16, 11];
+  for (let d = 9; d >= 0; d--) {
+    const start = base.getTime() - d * 86400000;
+    const taps = []; let t = 0;
+    for (let i = 0; i < counts[d]; i++) { t += 3 + Math.random() * 9; taps.push(Math.round(t * 60000)); }
+    out.push({ id: 's' + d, startTs: start, endTs: start + 7200000, durationMs: 7200000, taps, count: counts[d], note: d === 0 ? '饭后，宝宝很活跃' : '' });
+  }
+  return out;
+})();
+
+f.addEventListener('load', async () => {
+  const w = f.contentWindow, d = w.document;
+  w.confirm = () => true;
+  if ((step === 'history' || step === 'result') && !params.has('h')) {
+    w.localStorage.setItem('fm.sessions.v1', JSON.stringify(SAMPLE));
+    params.set('h', '1');
+    f.src = '../index.html?h=' + step;
+    return;
+  }
+  await wait(50);
+  if (step === 'home') return;
+  if (step === 'history') { d.querySelector('#b-history').click(); await wait(300); return; }
+  if (step === 'result') { d.querySelector('#b-history').click(); await wait(200); d.querySelector('.row').click(); await wait(300); return; }
+
+  d.querySelector('#b-start').click();
+  await wait(100);
+  const zone = d.querySelector('#tapzone');
+  for (let i = 0; i < 3; i++) {
+    zone.dispatchEvent(new w.PointerEvent('pointerdown', { clientX: 120 + i * 40, clientY: 620, bubbles: true, pointerId: 1 }));
+    await wait(900);
+  }
+  await wait(600);
+  if (step === 'paused') { d.querySelector('#b-pause').click(); await wait(1300); }
+});
+</script>
+</body></html>
