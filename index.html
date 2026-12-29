@@ -209,7 +209,7 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
     </div>
     <button id="b-start">开始计数</button>
     <div class="navrow"><button id="b-history">历史记录</button></div>
-    <p class="muted small" style="margin:16px 24px 0; line-height:1.6;">左侧卧，放松，宝宝每动一下就轻点一下屏幕。连续的翻动算一次。整段时间结束后会自动保存。</p>
+    <p class="muted small" style="margin:16px 24px 0; line-height:1.6;">取左侧卧位，身心放松，专心感受。每天固定时间，从第一次胎动开始计 2 小时，宝宝每动一下就轻点一下屏幕，连续的翻动算一次。</p>
   </div>
 </section>
 
@@ -283,7 +283,7 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
     </div>
     <div class="set"><span>保持屏幕常亮</span><span class="muted small" id="wake-info">支持</span></div>
     <p class="muted small" style="line-height:1.6; margin:14px 0 6px;">
-      <b style="color:var(--text)">关于参考值：</b>常用的参考是 2 小时内胎动不少于 10 次。无论次数多少，如果感觉胎动比平时明显减少或改变，请及时联系医生。本工具只做记录，不能替代医生的判断。
+      <b style="color:var(--text)">医院的标准（《怎样自数胎动》）：</b>从第一次胎动开始计时，2 小时内感受到 10 次或以上胎动即为正常。若 2 小时胎动未满 10 次，或胎动比平时减少超过一半且未恢复，切勿等待，请立即就医检查。您的感知最重要，任何对胎动减少的担忧都需要重视。本工具只做记录，不能替代医生的判断。
     </p>
     <button class="btn primary" id="sheet-close" style="width:100%; margin-top:10px;">好的</button>
   </div>
@@ -365,12 +365,19 @@ function tick(){
   if(st.pauseStart){ $('#p-time').textContent=hmsShort(Date.now()-st.pauseStart); return; }
   const e=elapsedMs();
   if(isFree()){
-    $('#c-remain').textContent=hmsShort(e);
-    const left=REF_MINUTES*60000-e;
-    $('#c-elapsed').textContent = left>0 ? '已进行 · 距 2 小时还有 '+hmsShort(left) : '已满 2 小时，可以点「结束」';
-    $('#c-elapsed').classList.toggle('full', left<=0);
-    $('#c-fill').style.width=Math.min(100,e/(REF_MINUTES*60000)*100)+'%';
-    if(left<=0 && !st.twoHourDone){ st.twoHourDone=true; save(K_STATE, st); ensureAudio(); chime(); toast('已满 2 小时，可以结束了'); }
+    const fo=st.firstTapOffset||0, w=Math.max(0,e-fo);   // 医院要求：从第一次胎动开始计时
+    if(!st.taps.length){
+      $('#c-remain').textContent=hmsShort(e);
+      $('#c-elapsed').textContent='等待第一次胎动 · 从第一次胎动开始计时 2 小时';
+      $('#c-elapsed').classList.remove('full'); $('#c-fill').style.width='0%';
+    }else{
+      $('#c-remain').textContent=hmsShort(w);
+      const left=REF_MINUTES*60000-w;
+      $('#c-elapsed').textContent = left>0 ? '从第一次胎动起 · 距 2 小时还有 '+hmsShort(left) : '已满 2 小时，可以点「结束」';
+      $('#c-elapsed').classList.toggle('full', left<=0);
+      $('#c-fill').style.width=Math.min(100,w/(REF_MINUTES*60000)*100)+'%';
+      if(left<=0 && !st.twoHourDone){ st.twoHourDone=true; save(K_STATE, st); ensureAudio(); chime(); toast('已满 2 小时，可以结束了'); }
+    }
     $('#b-end').classList.toggle('glow', !!st.twoHourDone);
   }else{
     $('#c-remain').textContent=hmsShort(st.durationMs-e);
@@ -382,11 +389,12 @@ function tick(){
 function isFree(){ return !st || !isFinite(st.durationMs); }
 function renderCount(){
   const n=st.taps.length;
+  const fo=st.firstTapOffset||0, t10=n>=REF_COUNT?st.taps[REF_COUNT-1]-fo:0;
   $('#c-count').innerHTML=n+'<span class="unit">次</span>';
-  $('#c-ten').textContent = n>=REF_COUNT ? '第 '+REF_COUNT+' 次用时 '+fmtMinSec(st.taps[REF_COUNT-1]) : '';
+  $('#c-ten').textContent = n>=REF_COUNT ? '第 '+REF_COUNT+' 次用时 '+fmtMinSec(t10) : '';
   const m=$('#c-mark10');
   const span=isFree()?REF_MINUTES*60000:st.durationMs;   // 进度条的总长度：不限时长时按 2 小时算
-  if(n>=REF_COUNT && st.taps[REF_COUNT-1]<=span){ m.style.display='block'; m.style.left=(st.taps[REF_COUNT-1]/span*100)+'%'; } else m.style.display='none';
+  if(n>=REF_COUNT && t10<=span){ m.style.display='block'; m.style.left=(t10/span*100)+'%'; } else m.style.display='none';
   $('#b-end').classList.toggle('glow', !!st.twoHourDone);
 }
 
@@ -405,6 +413,7 @@ function startSession(min){
 let lastTapAt=-1e9;
 function addTap(x,y){
   const e=elapsedMs(); if(e>=st.durationMs){ finish(false); return; }
+  if(!st.taps.length) st.firstTapOffset=e;
   st.taps.push(e); save(K_STATE, st);
   sndTap(); renderCount();
   const c=$('#c-count'); c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
@@ -413,7 +422,7 @@ function addTap(x,y){
 }
 function undo(){
   if(!st || !st.taps.length) return;
-  st.taps.pop(); save(K_STATE, st); sndUndo(); renderCount(); toast('已撤销一次');
+  st.taps.pop(); if(!st.taps.length){ st.firstTapOffset=0; st.twoHourDone=false; } save(K_STATE, st); sndUndo(); renderCount(); toast('已撤销一次');
 }
 function pause(){
   if(!st || st.pauseStart) return;
@@ -434,7 +443,7 @@ function finish(asked){
   if(!st) return;
   if(st.pauseStart){ st.pausedTotal+=Date.now()-st.pauseStart; st.pauseStart=null; }
   const now=Date.now(), actual=Math.min(elapsedMs(), st.durationMs);
-  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:isFree()?0:st.durationMs, actualMs:actual, durationMs:actual, taps:st.taps.slice(), note:st.note||'' };
+  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:isFree()?0:st.durationMs, actualMs:actual, durationMs:actual, firstTapOffset:st.firstTapOffset||0, taps:st.taps.slice(), note:st.note||'' };
   s.count=s.taps.length;
   sessions.push(s); save(K_SES, sessions);
   st=null; localStorage.removeItem(K_STATE); releaseWake(); document.body.classList.remove('dimmed');
@@ -447,15 +456,20 @@ const MIN_EXTRAP_MIN=30;
 function norm(s){
   const planned=Number(s.plannedMs)||Number(s.durationMs)||0;
   const actual=Number(s.actualMs)||(s.endTs&&s.startTs ? s.endTs-s.startTs : 0)||planned;
-  return Object.assign({}, s, {plannedMs:planned, actualMs:actual, durationMs:actual});
+  return Object.assign({}, s, {plannedMs:planned, actualMs:actual, durationMs:actual, firstTapOffset:Number(s.firstTapOffset)||0});
 }
-// 换算成 2 小时的次数：数满了就是实测值；提前结束的按平均速度推算；太短的不推算
+// 换算成 2 小时的次数（从第一次胎动算起）：数满了就是实测值；提前结束的按平均速度推算；太短的不推算
 function twoHour(s){
-  const min=s.actualMs/60000;
+  const fo=s.firstTapOffset||0, min=(s.actualMs-fo)/60000;
   // 数满 2 小时的，只统计前 2 小时内的胎动（超出的部分不计）
-  if(min>=REF_MINUTES-0.5) return {value:s.taps.filter(t=>t<=REF_MINUTES*60000).length, est:false};
+  if(min>=REF_MINUTES-0.5) return {value:s.taps.filter(t=>t<=fo+REF_MINUTES*60000).length, est:false};
   if(min>=MIN_EXTRAP_MIN) return {value:Math.round(s.count/min*REF_MINUTES), est:true};
   return null;
+}
+// 平时的水平：之前 14 天内最近 7 次有效记录的平均值（至少 3 次），用于医院说的「比平时减少超过一半」
+function usualValue(s){
+  const prev=sessions.filter(x=>x.startTs<s.startTs && s.startTs-x.startTs<=14*86400000).sort((a,b)=>a.startTs-b.startTs).map(twoHour).filter(Boolean).slice(-7);
+  return prev.length>=3 ? prev.reduce((a,t)=>a+t.value,0)/prev.length : 0;
 }
 function distBuckets(s){
   const per=30*60000, n=Math.max(1,Math.ceil(s.durationMs/per)), b=new Array(n).fill(0);
@@ -468,34 +482,40 @@ function statusFor(s){
 }
 function showResult(s, fresh){
   current=s;
-  const min=Math.round(s.actualMs/60000), plannedMin=Math.round(s.plannedMs/60000), stt=statusFor(s), th=twoHour(s), b=distBuckets(s), mx=Math.max(1,Math.max.apply(null,b));
+  const fo=s.firstTapOffset||0, min=Math.round((s.actualMs-fo)/60000), plannedMin=Math.round(s.plannedMs/60000), stt=statusFor(s), th=twoHour(s), b=distBuckets(s), mx=Math.max(1,Math.max.apply(null,b));
   const planned=s.plannedMs>0, early = planned && s.actualMs < s.plannedMs-60000;
-  const durText = early ? '实际 '+durLabel(min)+'（计划 '+durLabel(plannedMin)+'）' : durLabel(min);
-  const perHour=s.actualMs>=60000 ? (s.count/(s.actualMs/3600000)).toFixed(1) : null;
+  const durText = (early||!planned) && fo>0 ? '从第一次胎动起 '+durLabel(min)
+                  : early ? '实际 '+durLabel(min)+'（计划 '+durLabel(plannedMin)+'）' : durLabel(min);
+  const win=s.actualMs-fo, perHour=win>=60000 ? (s.count/(win/3600000)).toFixed(1) : null;
+  const usual=usualValue(s), halved = !!(th && usual && th.value<usual*0.5);
+  const cls=halved?'warn':stt;
   const estCard = (th && th.est)
     ? '<div class="est"><div class="t">推算满 2 小时约</div><div class="v">'+th.value+'<small>次</small></div>'+
-      '<div class="d">按前 '+min+' 分钟平均每小时 '+perHour+' 次推算。胎动有时密集有时安静，推算值仅供参考，和实际数满 2 小时的结果可能不同。</div></div>'
+      '<div class="d">按从第一次胎动起 '+min+' 分钟内平均每小时 '+perHour+' 次推算。胎动有时密集有时安静，推算值仅供参考，和实际数满 2 小时的结果可能不同。</div></div>'
     : ((early || !planned) && min<MIN_EXTRAP_MIN
-      ? '<div class="est"><div class="t">本次只数了 '+min+' 分钟</div><div class="d" style="text-align:center">时间太短，推算 2 小时的误差会很大，所以没有推算。下次尽量数满 2 小时，或至少数 30 分钟。</div></div>'
+      ? '<div class="est"><div class="t">本次只数了 '+min+' 分钟</div><div class="d" style="text-align:center">时间太短，推算 2 小时的误差会很大，所以没有推算。医院建议每天固定时间连续数 2 小时，下次尽量数满。</div></div>'
       : '');
+  // 提示文字沿用医院《怎样自数胎动》的说法
   const statusText = !th ? ''
-                  : !th.est && stt==='ok' ? '本次 '+s.count+' 次，达到常用参考值（2 小时 ≥ 10 次）。'
-                  : !th.est && stt==='warn' ? '本次 '+s.count+' 次，低于常用参考值（2 小时 ≥ 10 次）。如果持续偏少，或感觉宝宝比平时动得明显少，请联系医生。'
-                  : th.est && stt==='ok' ? '推算 2 小时约 '+th.value+' 次，达到常用参考值（≥ 10 次）。'
-                  : '推算 2 小时约 '+th.value+' 次，低于常用参考值（≥ 10 次）。建议下次尽量数满 2 小时；如果连续几次都偏少，或感觉宝宝比平时动得明显少，请联系医生。';
+                  : !th.est && stt==='ok' ? '2 小时内 '+th.value+' 次，达到医院标准（2 小时内 10 次或以上为正常）。'
+                  : !th.est && stt==='warn' ? '2 小时内 '+th.value+' 次，未满 10 次。医院说明：若 2 小时胎动未满 10 次，切勿等待，请立即就医检查。'
+                  : th.est && stt==='ok' ? '推算 2 小时约 '+th.value+' 次，达到医院标准（2 小时内 10 次或以上为正常）。'
+                  : '推算 2 小时约 '+th.value+' 次，未满 10 次。医院说明：若 2 小时胎动未满 10 次，切勿等待，请立即就医检查。';
+  const halvedText = halved ? '比平时减少超过一半（最近平均约 '+Math.round(usual)+' 次）。医院说明：胎动比平时减少超过一半且未恢复，请立即就医检查。' : '';
   $('#r-body').innerHTML =
     '<div class="card result-hero"><div class="big">'+s.count+'<small>次胎动</small></div><div class="sub">'+fmtDay(s.startTs)+' '+fmtRange(s)+' · '+durText+'</div></div>'+
     estCard+
-    (stt ? '<div class="status '+stt+'">'+statusText+'</div>' : '')+
+    (cls ? '<div class="status '+cls+'">'+statusText+(halvedText?'<br>'+halvedText:'')+'</div>' : '')+
     '<div class="card" style="margin-top:16px"><h2>详情</h2>'+
+      (fo>0 ? '<div class="kv"><span class="muted">从第一次胎动计时</span><b>'+fmtMinSec(win)+'</b></div>' : '')+
       ((early || !planned) ? '<div class="kv"><span class="muted">平均每小时</span><b>'+(perHour?perHour+' 次':'—')+'</b></div>' : '')+
-      '<div class="kv"><span class="muted">数到第 '+REF_COUNT+' 次用时</span><b>'+(s.count>=REF_COUNT?fmtMinSec(s.taps[REF_COUNT-1]):'未数到 '+REF_COUNT+' 次')+'</b></div>'+
+      '<div class="kv"><span class="muted">数到第 '+REF_COUNT+' 次用时</span><b>'+(s.count>=REF_COUNT?fmtMinSec(s.taps[REF_COUNT-1]-fo):'未数到 '+REF_COUNT+' 次')+'</b></div>'+
       '<div class="kv"><span class="muted">平均每次间隔</span><b>'+(s.count>=2?fmtMinSec(s.taps[s.count-1]/(s.count-1)):'—')+'</b></div>'+
       '<h2 style="margin-top:16px">每 30 分钟的胎动次数</h2>'+
       '<div class="dist">'+b.map((v,i)=>'<div class="col"><span class="v">'+v+'</span><div class="st" style="height:'+(v/mx*90)+'px"></div><span class="l">'+(i*30)+'分</span></div>').join('')+'</div>'+
       '<h2 style="margin-top:16px">备注</h2><textarea class="note" id="r-note" placeholder="例如：饭后、洗澡后、宝宝特别活跃…">'+escapeHtml(s.note||'')+'</textarea>'+
     '</div>'+
-    (fresh ? '<p class="muted small" style="margin:0 24px; line-height:1.6;">已自动保存。无论次数多少，若感觉胎动比平时明显减少或改变，请及时联系医生。</p>' : '');
+    (fresh ? '<p class="muted small" style="margin:0 24px; line-height:1.6;">已自动保存。医院提醒：您的感知最重要，任何对胎动减少的担忧都需要重视。</p>' : '');
   $('#r-note').addEventListener('input', e=>{ s.note=e.target.value; save(K_SES, sessions); });
   show('scr-result');
 }
@@ -653,7 +673,7 @@ $('#b-csv').addEventListener('click', ()=>{
     const th=twoHour(s);
     rows.push([dayKey(s.startTs), pad(d.getHours())+':'+pad(d.getMinutes()), pad(e.getHours())+':'+pad(e.getMinutes()), Math.round(s.actualMs/60000), Math.round(s.plannedMs/60000), s.count,
       th&&th.est?th.value:'',
-      s.count>=REF_COUNT?(s.taps[REF_COUNT-1]/60000).toFixed(1):'', (s.note||'').replace(/[\r\n,]/g,' ')]);
+      s.count>=REF_COUNT?((s.taps[REF_COUNT-1]-(s.firstTapOffset||0))/60000).toFixed(1):'', (s.note||'').replace(/[\r\n,]/g,' ')]);
   });
   const csv='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   download('胎动记录-'+dayKey(Date.now())+'.csv', new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -669,7 +689,7 @@ $('#f-restore').addEventListener('change', e=>{
     const data=JSON.parse(r.result), list=Array.isArray(data)?data:data.sessions;
     if(!Array.isArray(list)) throw 0;
     const have=new Set(sessions.map(s=>s.id)); let added=0;
-    list.forEach(s=>{ if(s && typeof s.startTs==='number' && Array.isArray(s.taps)){ const id=String(s.id||s.startTs); if(!have.has(id)){ have.add(id); sessions.push(norm({id:id,startTs:s.startTs,endTs:s.endTs||s.startTs+(s.durationMs||0),plannedMs:s.plannedMs||s.durationMs,actualMs:s.actualMs,taps:s.taps,count:s.taps.length,note:s.note||''})); added++; } } });
+    list.forEach(s=>{ if(s && typeof s.startTs==='number' && Array.isArray(s.taps)){ const id=String(s.id||s.startTs); if(!have.has(id)){ have.add(id); sessions.push(norm({id:id,startTs:s.startTs,endTs:s.endTs||s.startTs+(s.durationMs||0),plannedMs:s.plannedMs||s.durationMs,actualMs:s.actualMs,firstTapOffset:s.firstTapOffset,taps:s.taps,count:s.taps.length,note:s.note||''})); added++; } } });
     save(K_SES, sessions); renderHistory(); renderHome(); toast('已恢复，新增 '+added+' 条记录');
   }catch(err){ toast('备份文件无法识别'); } };
   r.readAsText(f);
