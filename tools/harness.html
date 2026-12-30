@@ -43,6 +43,7 @@ f.addEventListener('load', async () => {
   }
   if ((step === 'history' || step === 'result') && !params.has('h')) {
     w.localStorage.setItem('fm.sessions.v1', JSON.stringify(SAMPLE));
+    w.localStorage.setItem('fm.prefs.v1', JSON.stringify({ mergeMin: 5 }));   // dedupe rule on, to test recomputing past records
     params.set('h', '1');
     f.src = '../index.html?h=' + step;
     return;
