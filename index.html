@@ -281,7 +281,7 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
     <div class="set"><span>防连击间隔</span>
       <div class="mini" id="mini-lock"><button data-ms="0">关</button><button data-ms="400">0.4 秒</button><button data-ms="800" class="on">0.8 秒</button></div>
     </div>
-    <div class="set"><span>连续胎动算一次<br><span class="muted small" style="font-size:12px">间隔多少分钟内的胎动合并为一次</span></span>
+    <div class="set"><span>连续胎动算一次<br><span class="muted small" style="font-size:12px">对全部记录生效（包括以前的），可随时改回</span></span>
       <div class="mini" id="mini-merge"><button data-min="0" class="on">关</button><button data-min="2">2 分钟</button><button data-min="5">5 分钟</button></div>
     </div>
     <div class="set"><span>保持屏幕常亮</span><span class="muted small" id="wake-info">支持</span></div>
@@ -390,9 +390,19 @@ function tick(){
   if(e>=st.durationMs) finish(false);
 }
 function isFree(){ return !st || !isFinite(st.durationMs); }
+// 统计口径：按设置把间隔很短的连续胎动合并成一次。原始记录（每次轻点的时间）不变，所以以前的记录也能按新口径重新计算
+function mergeTaps(taps){
+  const m=(Number(prefs.mergeMin)||0)*60000, src=taps||[];
+  if(!m) return src.slice();
+  const out=[];
+  src.forEach(t=>{ if(out.length && t-out[out.length-1]<m) out[out.length-1]=t; else out.push(t); });
+  return out;
+}
+function tapsOf(s){ return mergeTaps(s.taps||[]); }
+function cnt(s){ return tapsOf(s).length; }
 function renderCount(){
-  const n=st.taps.length;
-  const fo=st.firstTapOffset||0, t10=n>=REF_COUNT?st.taps[REF_COUNT-1]-fo:0;
+  const taps=tapsOf(st), n=taps.length;
+  const fo=st.firstTapOffset||0, t10=n>=REF_COUNT?taps[REF_COUNT-1]-fo:0;
   $('#c-count').innerHTML=n+'<span class="unit">次</span>';
   $('#c-ten').textContent = n>=REF_COUNT ? '第 '+REF_COUNT+' 次用时 '+fmtMinSec(t10) : '';
   const m=$('#c-mark10');
@@ -416,19 +426,20 @@ function startSession(min){
 let lastTapAt=-1e9;
 function addTap(x,y){
   const e=elapsedMs(); if(e>=st.durationMs){ finish(false); return; }
-  // 可选：间隔很短的连续胎动合并为一次（国内科普常用的说法是间隔 5 分钟内算一次）
+  // 原始记录总是保存；开启合并口径时，间隔很短的轻点在计数时并入上一次（国内科普常用的说法是间隔 5 分钟内算一次）
   const mergeMs=(Number(prefs.mergeMin)||0)*60000;
-  if(mergeMs>0 && st.taps.length && e-st.taps[st.taps.length-1]<mergeMs){
-    st.taps[st.taps.length-1]=e; save(K_STATE, st); sndOut();
-    if(x!=null){ const r=document.createElement('div'); r.className='ripple'; r.textContent='连续·合并'; r.style.left=x+'px'; r.style.top=y+'px';
-      $('#tapzone').appendChild(r); setTimeout(()=>r.remove(), 520); }
-    return;
-  }
+  const merged = mergeMs>0 && st.taps.length && e-st.taps[st.taps.length-1]<mergeMs;
   if(!st.taps.length) st.firstTapOffset=e;
   st.taps.push(e); save(K_STATE, st);
-  sndTap(); renderCount();
+  if(merged){
+    sndOut();
+    if(x!=null){ const r=document.createElement('div'); r.className='ripple'; r.textContent='连续·合并'; r.style.left=x+'px'; r.style.top=y+'px';
+      $('#tapzone').appendChild(r); setTimeout(()=>r.remove(), 520); }
+  }
+  else sndTap();
+  renderCount();
   const c=$('#c-count'); c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
-  if(x!=null){ const r=document.createElement('div'); r.className='ripple'; r.textContent='+1'; r.style.left=x+'px'; r.style.top=y+'px';
+  if(x!=null && !merged){ const r=document.createElement('div'); r.className='ripple'; r.textContent='+1'; r.style.left=x+'px'; r.style.top=y+'px';
     $('#tapzone').appendChild(r); setTimeout(()=>r.remove(), 520); }
 }
 function undo(){
@@ -471,10 +482,10 @@ function norm(s){
 }
 // 换算成 2 小时的次数（从第一次胎动算起）：数满了就是实测值；提前结束的按平均速度推算；太短的不推算
 function twoHour(s){
-  const fo=s.firstTapOffset||0, min=(s.actualMs-fo)/60000;
+  const fo=s.firstTapOffset||0, min=(s.actualMs-fo)/60000, taps=tapsOf(s);
   // 数满 2 小时的，只统计前 2 小时内的胎动（超出的部分不计）
-  if(min>=REF_MINUTES-0.5) return {value:s.taps.filter(t=>t<=fo+REF_MINUTES*60000).length, est:false};
-  if(min>=MIN_EXTRAP_MIN) return {value:Math.round(s.count/min*REF_MINUTES), est:true};
+  if(min>=REF_MINUTES-0.5) return {value:taps.filter(t=>t<=fo+REF_MINUTES*60000).length, est:false};
+  if(min>=MIN_EXTRAP_MIN) return {value:Math.round(taps.length/min*REF_MINUTES), est:true};
   return null;
 }
 // 平时的水平：之前 14 天内最近 7 次有效记录的平均值（至少 3 次），用于医院说的「比平时减少超过一半」
@@ -484,7 +495,7 @@ function usualValue(s){
 }
 function distBuckets(s){
   const per=30*60000, n=Math.max(1,Math.ceil(s.durationMs/per)), b=new Array(n).fill(0);
-  s.taps.forEach(t=>{ b[Math.min(n-1,Math.floor(t/per))]++; });
+  tapsOf(s).forEach(t=>{ b[Math.min(n-1,Math.floor(t/per))]++; });
   return b;
 }
 function statusFor(s){
@@ -493,11 +504,13 @@ function statusFor(s){
 }
 function showResult(s, fresh){
   current=s;
+  const taps=tapsOf(s), n=taps.length, raw=s.taps.length;
   const fo=s.firstTapOffset||0, min=Math.round((s.actualMs-fo)/60000), plannedMin=Math.round(s.plannedMs/60000), stt=statusFor(s), th=twoHour(s), b=distBuckets(s), mx=Math.max(1,Math.max.apply(null,b));
   const planned=s.plannedMs>0, early = planned && s.actualMs < s.plannedMs-60000;
   const durText = (early||!planned) && fo>0 ? '从第一次胎动起 '+durLabel(min)
                   : early ? '实际 '+durLabel(min)+'（计划 '+durLabel(plannedMin)+'）' : durLabel(min);
-  const win=s.actualMs-fo, perHour=win>=60000 ? (s.count/(win/3600000)).toFixed(1) : null;
+  const win=s.actualMs-fo, perHour=win>=60000 ? (n/(win/3600000)).toFixed(1) : null;
+  const mergeNote = raw!==n ? '原始记录 '+raw+' 次，按「'+prefs.mergeMin+' 分钟内算一次」合并后 '+n+' 次' : '';
   const usual=usualValue(s), halved = !!(th && usual && th.value<usual*0.5);
   const cls=halved?'warn':stt;
   const estCard = (th && th.est)
@@ -514,14 +527,16 @@ function showResult(s, fresh){
                   : '推算 2 小时约 '+th.value+' 次，未满 10 次。医院说明：若 2 小时胎动未满 10 次，切勿等待，请立即就医检查。';
   const halvedText = halved ? '比平时减少超过一半（最近平均约 '+Math.round(usual)+' 次）。医院说明：胎动比平时减少超过一半且未恢复，请立即就医检查。' : '';
   $('#r-body').innerHTML =
-    '<div class="card result-hero"><div class="big">'+s.count+'<small>次胎动</small></div><div class="sub">'+fmtDay(s.startTs)+' '+fmtRange(s)+' · '+durText+'</div></div>'+
+    '<div class="card result-hero"><div class="big">'+n+'<small>次胎动</small></div><div class="sub">'+fmtDay(s.startTs)+' '+fmtRange(s)+' · '+durText+'</div>'+
+      (mergeNote?'<div class="sub" style="margin-top:8px">'+mergeNote+'</div>':'')+'</div>'+
     estCard+
     (cls ? '<div class="status '+cls+'">'+statusText+(halvedText?'<br>'+halvedText:'')+'</div>' : '')+
     '<div class="card" style="margin-top:16px"><h2>详情</h2>'+
+      (mergeNote?'<div class="kv"><span class="muted">原始记录次数</span><b>'+raw+' 次</b></div>':'')+
       (fo>0 ? '<div class="kv"><span class="muted">从第一次胎动计时</span><b>'+fmtMinSec(win)+'</b></div>' : '')+
       ((early || !planned) ? '<div class="kv"><span class="muted">平均每小时</span><b>'+(perHour?perHour+' 次':'—')+'</b></div>' : '')+
-      '<div class="kv"><span class="muted">数到第 '+REF_COUNT+' 次用时</span><b>'+(s.count>=REF_COUNT?fmtMinSec(s.taps[REF_COUNT-1]-fo):'未数到 '+REF_COUNT+' 次')+'</b></div>'+
-      '<div class="kv"><span class="muted">平均每次间隔</span><b>'+(s.count>=2?fmtMinSec(s.taps[s.count-1]/(s.count-1)):'—')+'</b></div>'+
+      '<div class="kv"><span class="muted">数到第 '+REF_COUNT+' 次用时</span><b>'+(n>=REF_COUNT?fmtMinSec(taps[REF_COUNT-1]-fo):'未数到 '+REF_COUNT+' 次')+'</b></div>'+
+      '<div class="kv"><span class="muted">平均每次间隔</span><b>'+(n>=2?fmtMinSec(taps[n-1]/(n-1)):'—')+'</b></div>'+
       '<h2 style="margin-top:16px">每 30 分钟的胎动次数</h2>'+
       '<div class="dist">'+b.map((v,i)=>'<div class="col"><span class="v">'+v+'</span><div class="st" style="height:'+(v/mx*90)+'px"></div><span class="l">'+(i*30)+'分</span></div>').join('')+'</div>'+
       '<h2 style="margin-top:16px">备注</h2><textarea class="note" id="r-note" placeholder="例如：饭后、洗澡后、宝宝特别活跃…">'+escapeHtml(s.note||'')+'</textarea>'+
@@ -541,7 +556,7 @@ $('#r-del').addEventListener('click', ()=>{
 /* ---------- 首页 ---------- */
 function renderHome(){
   const today=dayKey(Date.now()), ts=sessions.filter(s=>dayKey(s.startTs)===today);
-  $('#h-today-n').innerHTML=ts.reduce((a,s)=>a+s.count,0)+'<small>次胎动</small>';
+  $('#h-today-n').innerHTML=ts.reduce((a,s)=>a+cnt(s),0)+'<small>次胎动</small>';
   $('#h-today-s').innerHTML=ts.length+'<small>次记录</small>';
 }
 const DUR_PRESETS=[0,15,20,30,45,60,90,120];   // 0 = 不限时长，手动结束
@@ -624,7 +639,7 @@ function renderHistory(){
     const th=twoHour(s);
     return '<button class="row" data-id="'+s.id+'"><span class="badge'+(stt==='warn'?' warn':'')+'"'+(stt?'':' style="background:var(--muted)"')+'></span>'+
       '<span class="time">'+fmtRange(s)+'<small>'+durLabel(Math.round(s.actualMs/60000))+(th&&th.est?' · 推算 2 小时约 '+th.value+' 次':'')+(s.note?' · '+escapeHtml(s.note):'')+'</small></span>'+
-      '<span class="n">'+s.count+'<small>次</small></span></button>';
+      '<span class="n">'+cnt(s)+'<small>次</small></span></button>';
   }).join('')+'</div>').join('');
   el.querySelectorAll('.row').forEach(r=>r.addEventListener('click', ()=>{ const s=sessions.find(x=>x.id===r.dataset.id); if(s) showResult(s,false); }));
 }
@@ -633,9 +648,9 @@ $('#seg-trend').addEventListener('click', e=>{
   $$('#seg-trend button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); trendMode=b.dataset.mode; drawTrend();
 });
 function trendData(){
-  if(trendMode==='session') return sessions.slice().sort((a,b)=>a.startTs-b.startTs).slice(-30).map(s=>{ const th=twoHour(s)||{value:s.count, est:false}; return {label:(new Date(s.startTs).getMonth()+1)+'/'+new Date(s.startTs).getDate(), value:th.value, ok:statusFor(s), est:!!th.est}; });
+  if(trendMode==='session') return sessions.slice().sort((a,b)=>a.startTs-b.startTs).slice(-30).map(s=>{ const th=twoHour(s)||{value:cnt(s), est:false}; return {label:(new Date(s.startTs).getMonth()+1)+'/'+new Date(s.startTs).getDate(), value:th.value, ok:statusFor(s), est:!!th.est}; });
   const m=new Map();
-  sessions.slice().sort((a,b)=>a.startTs-b.startTs).forEach(s=>{ const k=dayKey(s.startTs); m.set(k,(m.get(k)||0)+s.count); });
+  sessions.slice().sort((a,b)=>a.startTs-b.startTs).forEach(s=>{ const k=dayKey(s.startTs); m.set(k,(m.get(k)||0)+cnt(s)); });
   return Array.from(m.entries()).slice(-30).map(([k,v])=>({label:k.slice(5).replace('-','/'), value:v, ok:null}));
 }
 function drawTrend(){
@@ -678,13 +693,14 @@ function download(name, blob){
 }
 $('#b-csv').addEventListener('click', ()=>{
   if(!sessions.length){ toast('还没有记录'); return; }
-  const rows=[['日期','开始时间','结束时间','实际时长(分钟)','计划时长(分钟)','胎动次数','推算2小时次数','数到第10次用时(分钟)','备注']];
+  const rows=[['日期','开始时间','结束时间','实际时长(分钟)','计划时长(分钟)','胎动次数(原始记录)','胎动次数(当前口径)','合并间隔(分钟)','2小时次数(实测或推算)','是否推算','数到第10次用时(分钟)','备注']];
   sessions.slice().sort((a,b)=>a.startTs-b.startTs).forEach(s=>{
     const d=new Date(s.startTs), e=new Date(s.endTs);
-    const th=twoHour(s);
-    rows.push([dayKey(s.startTs), pad(d.getHours())+':'+pad(d.getMinutes()), pad(e.getHours())+':'+pad(e.getMinutes()), Math.round(s.actualMs/60000), Math.round(s.plannedMs/60000), s.count,
-      th&&th.est?th.value:'',
-      s.count>=REF_COUNT?((s.taps[REF_COUNT-1]-(s.firstTapOffset||0))/60000).toFixed(1):'', (s.note||'').replace(/[\r\n,]/g,' ')]);
+    const th=twoHour(s), taps=tapsOf(s);
+    rows.push([dayKey(s.startTs), pad(d.getHours())+':'+pad(d.getMinutes()), pad(e.getHours())+':'+pad(e.getMinutes()), Math.round(s.actualMs/60000), Math.round(s.plannedMs/60000),
+      (s.taps||[]).length, taps.length, Number(prefs.mergeMin)||0,
+      th?th.value:'', th?(th.est?'推算':'实测'):'',
+      taps.length>=REF_COUNT?((taps[REF_COUNT-1]-(s.firstTapOffset||0))/60000).toFixed(1):'', (s.note||'').replace(/[\r\n,]/g,' ')]);
   });
   const csv='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   download('胎动记录-'+dayKey(Date.now())+'.csv', new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -725,7 +741,7 @@ $('#sheet').addEventListener('click', e=>{ if(e.target===$('#sheet')) $('#sheet'
 $('#sw-sound').addEventListener('click', ()=>{ prefs.sound=!prefs.sound; savePrefs(); renderSettings(); ensureAudio(); sndTap(); });
 $('#sw-dim').addEventListener('click', ()=>{ prefs.dim=!prefs.dim; savePrefs(); renderSettings(); });
 $('#mini-lock').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.lockout=Number(b.dataset.ms); savePrefs(); renderSettings(); });
-$('#mini-merge').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.mergeMin=Number(b.dataset.min); savePrefs(); renderSettings(); });
+$('#mini-merge').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.mergeMin=Number(b.dataset.min); savePrefs(); renderSettings(); renderHome(); if($('#scr-history').classList.contains('active')) renderHistory(); if(st) renderCount(); });
 
 /* ---------- 生命周期 ---------- */
 document.addEventListener('visibilitychange', ()=>{
