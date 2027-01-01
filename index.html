@@ -703,7 +703,7 @@ function renderTimeline(){
   el.style.display=histView==='timeline'?'':'none';
   if(!g.length){ el.innerHTML='<div class="empty">还没有记录<br><span class="small">开始第一次计数吧</span></div>'; return; }
   const closed=prefs.collapsedDays||[];
-  el.innerHTML='<div class="tools"><button id="tl-toggle-all">'+(closed.length<g.length?'全部收起':'全部展开')+'</button></div>'+g.map(d=>{
+  el.innerHTML='<div class="tools"><button id="tl-toggle-all">'+(closed.length<g.length?'收起全部日期':'展开全部日期')+'</button></div>'+g.map(d=>{
     const total=d.items.reduce((a,s)=>a+cnt(s),0);
     const k=dayKey(d.ts), isClosed=closed.indexOf(k)>=0;
     return '<div class="dgroup'+(isClosed?' closed':'')+'" data-k="'+k+'"><button class="dhead"><span class="ck">✓</span>'+fmtDay(d.ts)+'<span class="chev">▼</span><small>共 '+total+' 次</small></button><div class="dbody">'+
@@ -869,7 +869,12 @@ if(st){
     tick(); toast('已恢复上次未完成的计数');
   }
 }
-if('serviceWorker' in navigator && location.protocol==='https:'){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+if('serviceWorker' in navigator && location.protocol==='https:'){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  // 有新版本时自动刷新一次，保证打开的就是最新版
+  let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if(reloaded) return; reloaded=true; location.reload(); });
+}
 })();
 </script>
 </body>
