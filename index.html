@@ -137,6 +137,9 @@ body.dimmed #dim{opacity:.6;}
 .est .v{font-size:40px; font-weight:300; line-height:1.2; margin-top:4px;}
 .est .v small{font-size:16px; color:var(--muted); margin-left:4px;}
 .est .d{color:var(--muted); font-size:13px; line-height:1.5; margin-top:8px; text-align:left;}
+.times{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;}
+.times span{padding:6px 10px; border-radius:10px; background:var(--bg); font-size:14px; font-variant-numeric:tabular-nums;}
+.times span i{font-style:normal; color:var(--muted); font-size:12px; margin-left:4px;}
 .dist{display:flex; align-items:flex-end; gap:6px; height:120px; margin-top:10px;}
 .dist .col{flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; gap:4px;}
 .dist .v{font-size:12px; color:var(--muted);}
@@ -392,12 +395,24 @@ function tick(){
 function isFree(){ return !st || !isFinite(st.durationMs); }
 // 统计口径：按设置把间隔很短的连续胎动合并成一次。原始记录（每次轻点的时间）不变，所以以前的记录也能按新口径重新计算
 function mergeTaps(taps){
-  const m=(Number(prefs.mergeMin)||0)*60000, src=taps||[];
-  if(!m) return src.slice();
-  const out=[];
-  src.forEach(t=>{ if(out.length && t-out[out.length-1]<m) out[out.length-1]=t; else out.push(t); });
-  return out;
+  return tapGroups(taps).map(g=>g[g.length-1]);
 }
+// 把原始轻点分组：开启合并口径时，间隔很短的连续轻点归为一组
+function tapGroups(taps){
+  const m=(Number(prefs.mergeMin)||0)*60000, src=taps||[], groups=[];
+  src.forEach(t=>{
+    const last=groups[groups.length-1];
+    if(m>0 && last && t-last[last.length-1]<m) last.push(t); else groups.push([t]);
+  });
+  return groups;
+}
+// 某次轻点对应的钟表时间（扣除中途暂停的时间）
+function tapTime(s, t){
+  let paused=0;
+  (s.pauses||[]).forEach(p=>{ if(p.at<=t) paused+=p.len; });
+  return s.startTs+t+paused;
+}
+function fmtClock(ts){ const d=new Date(ts); return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
 function tapsOf(s){ return mergeTaps(s.taps||[]); }
 function cnt(s){ return tapsOf(s).length; }
 function renderCount(){
@@ -414,7 +429,7 @@ function renderCount(){
 /* ---------- 开始 / 计数 / 结束 ---------- */
 function startSession(min){
   ensureAudio();
-  st={startTs:Date.now(), durationMs:min>0?min*60000:Infinity, taps:[], pausedTotal:0, pauseStart:null};
+  st={startTs:Date.now(), durationMs:min>0?min*60000:Infinity, taps:[], pauses:[], pausedTotal:0, pauseStart:null};
   save(K_STATE, st);
   document.body.classList.toggle('dimmed', !!prefs.dim);
   $('#hint').classList.remove('hide'); setTimeout(()=>$('#hint').classList.add('hide'), 6000);
@@ -454,6 +469,7 @@ function pause(){
 }
 function resume(){
   if(!st || !st.pauseStart) return;
+  st.pauses=st.pauses||[]; st.pauses.push({at:st.pauseStart-st.startTs-st.pausedTotal, len:Date.now()-st.pauseStart});
   st.pausedTotal+=Date.now()-st.pauseStart; st.pauseStart=null; save(K_STATE, st); sndOut();
   $('#paused').classList.remove('show'); $('#b-pause').querySelector('.i').textContent='Ⅱ'; $('#b-pause').lastChild.textContent='暂停';
   lastTapAt=performance.now()+600; tick(); requestWake();
@@ -465,7 +481,7 @@ function finish(asked){
   if(!st) return;
   if(st.pauseStart){ st.pausedTotal+=Date.now()-st.pauseStart; st.pauseStart=null; }
   const now=Date.now(), actual=Math.min(elapsedMs(), st.durationMs);
-  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:isFree()?0:st.durationMs, actualMs:actual, durationMs:actual, firstTapOffset:st.firstTapOffset||0, taps:st.taps.slice(), note:st.note||'' };
+  const s={ id:String(st.startTs), startTs:st.startTs, endTs:now, plannedMs:isFree()?0:st.durationMs, actualMs:actual, durationMs:actual, firstTapOffset:st.firstTapOffset||0, taps:st.taps.slice(), pauses:st.pauses||[], note:st.note||'' };
   s.count=s.taps.length;
   sessions.push(s); save(K_SES, sessions);
   st=null; localStorage.removeItem(K_STATE); releaseWake(); document.body.classList.remove('dimmed');
@@ -478,7 +494,7 @@ const MIN_EXTRAP_MIN=30;
 function norm(s){
   const planned=Number(s.plannedMs)||Number(s.durationMs)||0;
   const actual=Number(s.actualMs)||(s.endTs&&s.startTs ? s.endTs-s.startTs : 0)||planned;
-  return Object.assign({}, s, {plannedMs:planned, actualMs:actual, durationMs:actual, firstTapOffset:Number(s.firstTapOffset)||0});
+  return Object.assign({}, s, {plannedMs:planned, actualMs:actual, durationMs:actual, firstTapOffset:Number(s.firstTapOffset)||0, pauses:Array.isArray(s.pauses)?s.pauses:[]});
 }
 // 换算成 2 小时的次数（从第一次胎动算起）：数满了就是实测值；提前结束的按平均速度推算；太短的不推算
 function twoHour(s){
@@ -511,6 +527,10 @@ function showResult(s, fresh){
                   : early ? '实际 '+durLabel(min)+'（计划 '+durLabel(plannedMin)+'）' : durLabel(min);
   const win=s.actualMs-fo, perHour=win>=60000 ? (n/(win/3600000)).toFixed(1) : null;
   const mergeNote = raw!==n ? '原始记录 '+raw+' 次，按「'+prefs.mergeMin+' 分钟内算一次」合并后 '+n+' 次' : '';
+  const timesHtml = tapGroups(s.taps).map(g=>{
+    const t=fmtClock(tapTime(s,g[0]));
+    return '<span>'+t+(g.length>1?'<i>起连续 '+g.length+' 下</i>':'')+'</span>';
+  }).join('');
   const usual=usualValue(s), halved = !!(th && usual && th.value<usual*0.5);
   const cls=halved?'warn':stt;
   const estCard = (th && th.est)
@@ -539,6 +559,8 @@ function showResult(s, fresh){
       '<div class="kv"><span class="muted">平均每次间隔</span><b>'+(n>=2?fmtMinSec(taps[n-1]/(n-1)):'—')+'</b></div>'+
       '<h2 style="margin-top:16px">每 30 分钟的胎动次数</h2>'+
       '<div class="dist">'+b.map((v,i)=>'<div class="col"><span class="v">'+v+'</span><div class="st" style="height:'+(v/mx*90)+'px"></div><span class="l">'+(i*30)+'分</span></div>').join('')+'</div>'+
+      '<h2 style="margin-top:16px">每一次的时间（共 '+n+' 次）</h2>'+
+      '<div class="times">'+timesHtml+'</div>'+
       '<h2 style="margin-top:16px">备注</h2><textarea class="note" id="r-note" placeholder="例如：饭后、洗澡后、宝宝特别活跃…">'+escapeHtml(s.note||'')+'</textarea>'+
     '</div>'+
     (fresh ? '<p class="muted small" style="margin:0 24px; line-height:1.6;">已自动保存。医院提醒：您的感知最重要，任何对胎动减少的担忧都需要重视。</p>' : '');
