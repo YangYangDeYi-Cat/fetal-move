@@ -164,7 +164,12 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
 .day h2{margin:22px 20px 8px; font-size:14px; color:var(--muted); font-weight:500;}
 /* 时间线视图 */
 .tl{margin:0 16px;}
-.tl .dhead{display:flex; align-items:center; gap:12px; margin:22px 0 4px; font-weight:600; font-size:17px;}
+.tl .dhead{display:flex; align-items:center; gap:12px; margin:22px 0 4px; font-weight:600; font-size:17px; width:100%; text-align:left;}
+.tl .dhead .chev{color:var(--muted); font-weight:400; font-size:14px; margin-left:6px; transition:transform .2s;}
+.dgroup.closed .dhead .chev{transform:rotate(-90deg);}
+.dgroup.closed .dbody{display:none;}
+.tl .tools{display:flex; justify-content:flex-end; margin-top:14px;}
+.tl .tools button{color:var(--accent); font-size:14px; padding:6px 0 6px 16px;}
 .tl .dhead .ck{width:28px; height:28px; border-radius:14px; background:var(--ok); color:#0b0f14; display:flex; align-items:center; justify-content:center; font-size:15px; flex:none;}
 .tl .dhead small{color:var(--muted); font-weight:400; font-size:13px; margin-left:auto;}
 .tl .trow{display:flex; align-items:center; gap:12px; min-height:46px;}
@@ -202,8 +207,6 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
 .mini{display:flex; gap:6px;}
 .mini button{padding:6px 12px; border-radius:10px; background:var(--panel2); color:var(--muted); font-size:14px;}
 .mini button.on{color:var(--accent); background:rgba(242,184,162,.12);}
-#mini-mmode{flex-wrap:wrap; justify-content:flex-end; max-width:58%;}
-#mini-mmode button{white-space:nowrap;}
 #mini-merge{flex:none;}
 #mini-merge button{white-space:nowrap; padding:6px 10px;}
 
@@ -312,9 +315,6 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
     <div class="set"><span>连续胎动算一次<br><span class="muted small" style="font-size:12px">对全部记录生效（包括以前的），可随时改回</span></span>
       <div class="mini" id="mini-merge"><button data-min="0" class="on">关</button><button data-min="2">2 分钟</button><button data-min="5">5 分钟</button></div>
     </div>
-    <div class="set" id="set-merge-mode"><span>合并方式<br><span class="muted small" style="font-size:12px">每一段从第一下开始算，最多持续这么久</span></span>
-      <div class="mini" id="mini-mmode"><button data-mode="window" class="on">每段 X 分钟内算 1 次</button><button data-mode="chain">停满 X 分钟才算下一次</button></div>
-    </div>
     <div class="set"><span>保持屏幕常亮</span><span class="muted small" id="wake-info">支持</span></div>
     <p class="muted small" style="line-height:1.6; margin:14px 0 6px;">
       <b style="color:var(--text)">医院的标准（《怎样自数胎动》）：</b>从第一次胎动开始计时，2 小时内感受到 10 次或以上胎动即为正常。若 2 小时胎动未满 10 次，或胎动比平时减少超过一半且未恢复，切勿等待，请立即就医检查。您的感知最重要，任何对胎动减少的担忧都需要重视。本工具只做记录，不能替代医生的判断。
@@ -336,7 +336,7 @@ const REF_COUNT=10, REF_MINUTES=120;
 function load(k, d){ try{ const v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } }
 function save(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
 
-let prefs = Object.assign({sound:true, dim:false, lockout:800, mergeMin:0, mergeMode:'window'}, load(K_PREFS, {}));
+let prefs = Object.assign({sound:true, dim:false, lockout:800, mergeMin:0, collapsedDays:[]}, load(K_PREFS, {}));
 function savePrefs(){ save(K_PREFS, prefs); }
 let sessions = load(K_SES, []).map(norm);
 let st = load(K_STATE, null);   // 进行中的计数
@@ -430,8 +430,8 @@ function tapGroups(taps){
   const m=(Number(prefs.mergeMin)||0)*60000, src=taps||[], groups=[];
   src.forEach(t=>{
     const last=groups[groups.length-1];
-    // window：一段从第一下算起、最长 m 分钟，之后即使间隔很短也重新算一段；chain：只要相邻间隔小于 m 就一直算同一段
-    const same = m>0 && last && (prefs.mergeMode==='chain' ? t-last[last.length-1]<m : t-last[0]<m);
+    // 一段从第一下算起、最长 m 分钟（「每段 m 分钟内算 1 次」）；之后即使间隔很短也重新算一段
+    const same = m>0 && last && t-last[0]<m;
     if(same) last.push(t); else groups.push([t]);
   });
   return groups;
@@ -705,16 +705,26 @@ function renderTimeline(){
   $('#hist-list').style.display=histView==='list'?'':'none';
   el.style.display=histView==='timeline'?'':'none';
   if(!g.length){ el.innerHTML='<div class="empty">还没有记录<br><span class="small">开始第一次计数吧</span></div>'; return; }
-  el.innerHTML=g.map(d=>{
+  const closed=prefs.collapsedDays||[];
+  el.innerHTML='<div class="tools"><button id="tl-toggle-all">'+(closed.length<g.length?'全部收起':'全部展开')+'</button></div>'+g.map(d=>{
     const total=d.items.reduce((a,s)=>a+cnt(s),0);
-    return '<div class="dhead"><span class="ck">✓</span>'+fmtDay(d.ts)+'<small>共 '+total+' 次</small></div>'+
+    const k=dayKey(d.ts), isClosed=closed.indexOf(k)>=0;
+    return '<div class="dgroup'+(isClosed?' closed':'')+'" data-k="'+k+'"><button class="dhead"><span class="ck">✓</span>'+fmtDay(d.ts)+'<span class="chev">▼</span><small>共 '+total+' 次</small></button><div class="dbody">'+
       d.items.map(s=>{
         const groups=tapGroups(s.taps);
         const head='<div class="trow start link" data-id="'+s.id+'"><span class="t"></span><span class="ln"><i></i></span><span class="x">开始计数 · '+fmtRange(s)+'<small>记录 '+cnt(s)+' 次，点开看详情</small></span></div>';
         const rows=groups.map(gr=>'<div class="trow"><span class="t">'+fmtClock(tapTime(s,gr[0]))+'</span><span class="ln"><i></i></span><span class="x">胎动 1 次'+(gr.length>1?'<small>连续 '+gr.length+' 下，算 1 次</small>':'')+'</span></div>').join('');
         return head+(rows||'<div class="trow"><span class="t"></span><span class="ln"><i></i></span><span class="x muted">这次没有记录到胎动</span></div>');
       }).join('');
-  }).join('');
+  }).join('')+'</div></div>';
+  el.querySelectorAll('.dhead').forEach(h=>h.addEventListener('click', ()=>{
+    const k=h.parentElement.dataset.k, list=prefs.collapsedDays||[], i=list.indexOf(k);
+    if(i>=0) list.splice(i,1); else list.push(k);
+    prefs.collapsedDays=list; savePrefs(); renderTimeline();
+  }));
+  $('#tl-toggle-all').addEventListener('click', ()=>{
+    prefs.collapsedDays=(prefs.collapsedDays||[]).length<g.length ? g.map(d=>dayKey(d.ts)) : []; savePrefs(); renderTimeline();
+  });
   el.querySelectorAll('.link').forEach(r=>r.addEventListener('click', ()=>{ const s=sessions.find(x=>x.id===r.dataset.id); if(s) showResult(s,false); }));
 }
 $('#seg-view').addEventListener('click', e=>{
@@ -811,8 +821,6 @@ function renderSettings(){
   $('#sw-dim').classList.toggle('on', !!prefs.dim);
   $$('#mini-lock button').forEach(b=>b.classList.toggle('on', Number(b.dataset.ms)===prefs.lockout));
   $$('#mini-merge button').forEach(b=>b.classList.toggle('on', Number(b.dataset.min)===(Number(prefs.mergeMin)||0)));
-  $$('#mini-mmode button').forEach(b=>{ b.classList.toggle('on', b.dataset.mode===(prefs.mergeMode||'window')); b.textContent=b.textContent.replace(/X 分钟/, (prefs.mergeMin||5)+' 分钟'); });
-  $('#set-merge-mode').style.display=(Number(prefs.mergeMin)||0)>0?'':'none';
   $('#wake-info').textContent=('wakeLock' in navigator)?'支持':'此浏览器不支持，请调长自动锁定时间';
 }
 $('#b-settings').addEventListener('click', ()=>{ renderSettings(); $('#sheet').classList.add('show'); });
@@ -823,7 +831,6 @@ $('#sw-dim').addEventListener('click', ()=>{ prefs.dim=!prefs.dim; savePrefs(); 
 $('#mini-lock').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.lockout=Number(b.dataset.ms); savePrefs(); renderSettings(); });
 function onMergePrefChange(){ savePrefs(); renderSettings(); renderHome(); if($('#scr-history').classList.contains('active')) renderHistory(); if(st) renderCount(); }
 $('#mini-merge').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.mergeMin=Number(b.dataset.min); onMergePrefChange(); });
-$('#mini-mmode').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.mergeMode=b.dataset.mode; onMergePrefChange(); });
 
 /* ---------- 生命周期 ---------- */
 // 通过链接导入记录：网址后面带 #import=<base64 的 JSON>，打开一次即合并进本地记录（之后清掉网址里的参数）
