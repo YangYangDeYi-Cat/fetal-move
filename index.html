@@ -714,11 +714,19 @@ function renderTimeline(){
         return head+(rows||'<div class="trow"><span class="t"></span><span class="ln"><i></i></span><span class="x muted">这次没有记录到胎动</span></div>');
       }).join('');
   }).join('')+'</div></div>';
-  el.querySelectorAll('.dhead').forEach(h=>h.addEventListener('click', ()=>{
-    const k=h.parentElement.dataset.k, list=prefs.collapsedDays||[], i=list.indexOf(k);
-    if(i>=0) list.splice(i,1); else list.push(k);
-    prefs.collapsedDays=list; savePrefs(); renderTimeline();
-  }));
+  // 点击日期只折叠/展开这一块：直接改这一块的样式，不重建整个列表；短时间内重复点击只算一次
+  el.querySelectorAll('.dhead').forEach(h=>{
+    let last=0;
+    h.addEventListener('click', ()=>{
+      const now=Date.now(); if(now-last<400) return; last=now;
+      const grp=h.closest('.dgroup'), k=grp&&grp.dataset.k; if(!k) return;
+      const list=(prefs.collapsedDays||[]).slice(), i=list.indexOf(k);
+      if(i>=0) list.splice(i,1); else list.push(k);
+      prefs.collapsedDays=list; savePrefs();
+      grp.classList.toggle('closed', i<0);
+      $('#tl-toggle-all').textContent=(list.length<g.length)?'收起全部日期':'展开全部日期';
+    });
+  });
   $('#tl-toggle-all').addEventListener('click', ()=>{
     prefs.collapsedDays=(prefs.collapsedDays||[]).length<g.length ? g.map(d=>dayKey(d.ts)) : []; savePrefs(); renderTimeline();
   });
