@@ -316,6 +316,7 @@ textarea.note{width:100%; min-height:80px; margin-top:6px; border-radius:12px; b
       <b style="color:var(--text)">医院的标准（《怎样自数胎动》）：</b>从第一次胎动开始计时，2 小时内感受到 10 次或以上胎动即为正常。若 2 小时胎动未满 10 次，或胎动比平时减少超过一半且未恢复，切勿等待，请立即就医检查。您的感知最重要，任何对胎动减少的担忧都需要重视。本工具只做记录，不能替代医生的判断。
     </p>
     <button class="btn primary" id="sheet-close" style="width:100%; margin-top:10px;">好的</button>
+    <button class="btn" id="b-refresh" style="width:100%; margin-top:10px;">刷新到最新版</button>
   </div>
 </div>
 
@@ -829,6 +830,19 @@ function renderSettings(){
 }
 $('#b-settings').addEventListener('click', ()=>{ renderSettings(); $('#sheet').classList.add('show'); });
 $('#sheet-close').addEventListener('click', ()=>$('#sheet').classList.remove('show'));
+// 手动刷新：清掉旧缓存并重新加载页面；进行中的计数会自动恢复
+$('#b-refresh').addEventListener('click', async ()=>{
+  if(!confirm('刷新到最新版？正在进行的计数不会丢失。')) return;
+  toast('正在刷新…');
+  try{
+    if('serviceWorker' in navigator){
+      const regs=await navigator.serviceWorker.getRegistrations();
+      for(const r of regs){ try{ await r.update(); }catch(e){} }
+    }
+    if(window.caches){ const keys=await caches.keys(); await Promise.all(keys.map(k=>caches.delete(k))); }
+  }catch(e){}
+  setTimeout(()=>location.reload(), 300);
+});
 $('#sheet').addEventListener('click', e=>{ if(e.target===$('#sheet')) $('#sheet').classList.remove('show'); });
 $('#sw-sound').addEventListener('click', ()=>{ prefs.sound=!prefs.sound; savePrefs(); renderSettings(); ensureAudio(); sndTap(); });
 $('#sw-dim').addEventListener('click', ()=>{ prefs.dim=!prefs.dim; savePrefs(); renderSettings(); });
