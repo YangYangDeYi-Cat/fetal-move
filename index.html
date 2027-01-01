@@ -814,6 +814,29 @@ $('#mini-lock').addEventListener('click', e=>{ const b=e.target.closest('button'
 $('#mini-merge').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; prefs.mergeMin=Number(b.dataset.min); savePrefs(); renderSettings(); renderHome(); if($('#scr-history').classList.contains('active')) renderHistory(); if(st) renderCount(); });
 
 /* ---------- 生命周期 ---------- */
+// 通过链接导入记录：网址后面带 #import=<base64 的 JSON>，打开一次即合并进本地记录（之后清掉网址里的参数）
+function applyImportHash(){
+  if(!location.hash.startsWith('#import=')) return false;
+  try{
+    const bytes=Uint8Array.from(atob(location.hash.slice(8)), c=>c.charCodeAt(0));
+    const payload=JSON.parse(new TextDecoder('utf-8').decode(bytes)), list=Array.isArray(payload)?payload:payload.sessions;
+    if(!Array.isArray(list) || !list.length) throw 0;
+    let added=0, updated=0;
+    list.forEach(it=>{
+      const times=(it.times||[]).map(t=>new Date(t).getTime()).filter(n=>!isNaN(n)).sort((a,b)=>a-b);
+      if(!times.length) return;
+      const startTs=times[0], endTs=times[times.length-1];
+      const s=norm({id:String(it.id||('import-'+startTs)), startTs, endTs, plannedMs:0, actualMs:endTs-startTs, firstTapOffset:0, taps:times.map(t=>t-startTs), pauses:[], note:it.note||''});
+      const i=sessions.findIndex(x=>x.id===s.id);
+      if(i>=0){ sessions[i]=s; updated++; } else { sessions.push(s); added++; }
+    });
+    save(K_SES, sessions);
+    history.replaceState(null, '', location.pathname+location.search);
+    renderHome(); toast('已导入 '+added+' 条记录'+(updated?'，更新 '+updated+' 条':''));
+    show('scr-history'); renderHistory();
+    return true;
+  }catch(e){ toast('导入链接无法识别'); return false; }
+}
 document.addEventListener('visibilitychange', ()=>{
   if(document.visibilityState==='visible'){ if(st && !st.pauseStart && $('#scr-count').classList.contains('active')){ requestWake(); } tick(); }
 });
@@ -822,6 +845,7 @@ setInterval(tick, 500);
 
 /* ---------- 启动：恢复进行中的计数 ---------- */
 renderHome();
+applyImportHash();
 if(st){
   if(elapsedMs()>=st.durationMs){ finish(false); }
   else {
