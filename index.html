@@ -713,8 +713,8 @@ function renderTimeline(){
         const head='<div class="trow start link" data-id="'+s.id+'"><span class="t"></span><span class="ln"><i></i></span><span class="x">开始计数 · '+fmtRange(s)+'<small>记录 '+cnt(s)+' 次，点开看详情</small></span></div>';
         const rows=groups.map(gr=>'<div class="trow"><span class="t">'+fmtClock(tapTime(s,gr[0]))+'</span><span class="ln"><i></i></span><span class="x">胎动 1 次'+(gr.length>1?'<small>连续 '+gr.length+' 下，算 1 次</small>':'')+'</span></div>').join('');
         return head+(rows||'<div class="trow"><span class="t"></span><span class="ln"><i></i></span><span class="x muted">这次没有记录到胎动</span></div>');
-      }).join('');
-  }).join('')+'</div></div>';
+      }).join('')+'</div>';   // 结束这一天的 .dbody
+  }).join('</div>');          // 结束这一天的 .dgroup
   // 点击日期只折叠/展开这一块：直接改这一块的样式，不重建整个列表；短时间内重复点击只算一次
   el.querySelectorAll('.dhead').forEach(h=>{
     let last=0;
