@@ -137,6 +137,11 @@ body.dimmed #dim{opacity:.6;}
 .est .v{font-size:40px; font-weight:300; line-height:1.2; margin-top:4px;}
 .est .v small{font-size:16px; color:var(--muted); margin-left:4px;}
 .est .d{color:var(--muted); font-size:13px; line-height:1.5; margin-top:8px; text-align:left;}
+.est.ok{border-style:solid; border-color:var(--ok);}
+.est.warn{border-style:solid; border-color:var(--warn);}
+.est .flag{font-size:17px; margin-top:6px;}
+.est.ok .flag{color:var(--ok);}
+.est.warn .flag{color:var(--warn);}
 .times{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;}
 .times span{padding:6px 10px; border-radius:10px; background:var(--bg); font-size:14px; font-variant-numeric:tabular-nums;}
 .times span i{font-style:normal; color:var(--muted); font-size:12px; margin-left:4px;}
@@ -489,7 +494,7 @@ function finish(asked){
 }
 
 /* ---------- 结果页 ---------- */
-const MIN_EXTRAP_MIN=30;
+const MIN_EXTRAP_MIN=10, SHORT_MIN=30;   // 不足 10 分钟不换算；不足 30 分钟的换算标注「时间较短」
 // 统一旧记录的字段：实际时长 actualMs、计划的时长 plannedMs
 function norm(s){
   const planned=Number(s.plannedMs)||Number(s.durationMs)||0;
@@ -533,12 +538,15 @@ function showResult(s, fresh){
   }).join('');
   const usual=usualValue(s), halved = !!(th && usual && th.value<usual*0.5);
   const cls=halved?'warn':stt;
-  const estCard = (th && th.est)
-    ? '<div class="est"><div class="t">推算满 2 小时约</div><div class="v">'+th.value+'<small>次</small></div>'+
-      '<div class="d">按从第一次胎动起 '+min+' 分钟内平均每小时 '+perHour+' 次推算。胎动有时密集有时安静，推算值仅供参考，和实际数满 2 小时的结果可能不同。</div></div>'
-    : ((early || !planned) && min<MIN_EXTRAP_MIN
-      ? '<div class="est"><div class="t">本次只数了 '+min+' 分钟</div><div class="d" style="text-align:center">时间太短，推算 2 小时的误差会很大，所以没有推算。医院建议每天固定时间连续数 2 小时，下次尽量数满。</div></div>'
-      : '');
+  // 「换算成 2 小时」卡片：数满 2 小时是实测值；提前结束的按速度推算；不满 10 次标出「需要关注」
+  const twoHourCard = th
+    ? '<div class="est '+(stt==='ok'?'ok':'warn')+'"><div class="t">换算成 2 小时'+(th.est?'（按速度推算）':'（实测）')+'</div>'+
+      '<div class="v">'+(th.est?'约 ':'')+th.value+'<small>次</small></div>'+
+      '<div class="flag">'+(stt==='ok'?'已满 '+REF_COUNT+' 次':'不满 '+REF_COUNT+' 次，需要关注')+'</div>'+
+      '<div class="d">'+(th.est
+        ? '本次从第一次胎动起只数了 '+min+' 分钟（记录 '+n+' 次），按这个速度推算。'+(min<SHORT_MIN?'时间比较短，误差会比较大。':'')+'胎动有时密集有时安静，推算值仅供参考，和实际数满 2 小时的结果可能不同。'
+        : '本次已数满 2 小时，这是实际数到的次数。')+'</div></div>'
+    : '<div class="est"><div class="t">本次只数了 '+min+' 分钟</div><div class="d" style="text-align:center">时间不足 '+MIN_EXTRAP_MIN+' 分钟，没有换算成 2 小时。医院建议每天固定时间连续数 2 小时。</div></div>';
   // 提示文字沿用医院《怎样自数胎动》的说法
   const statusText = !th ? ''
                   : !th.est && stt==='ok' ? '2 小时内 '+th.value+' 次，达到医院标准（2 小时内 10 次或以上为正常）。'
@@ -549,7 +557,7 @@ function showResult(s, fresh){
   $('#r-body').innerHTML =
     '<div class="card result-hero"><div class="big">'+n+'<small>次胎动</small></div><div class="sub">'+fmtDay(s.startTs)+' '+fmtRange(s)+' · '+durText+'</div>'+
       (mergeNote?'<div class="sub" style="margin-top:8px">'+mergeNote+'</div>':'')+'</div>'+
-    estCard+
+    twoHourCard+
     (cls ? '<div class="status '+cls+'">'+statusText+(halvedText?'<br>'+halvedText:'')+'</div>' : '')+
     '<div class="card" style="margin-top:16px"><h2>详情</h2>'+
       (mergeNote?'<div class="kv"><span class="muted">原始记录次数</span><b>'+raw+' 次</b></div>':'')+
@@ -659,9 +667,10 @@ function renderHistory(){
   el.innerHTML=g.map(d=>'<div class="day"><h2>'+fmtDay(d.ts)+'</h2>'+d.items.map(s=>{
     const stt=statusFor(s);
     const th=twoHour(s);
+    const n=cnt(s);
     return '<button class="row" data-id="'+s.id+'"><span class="badge'+(stt==='warn'?' warn':'')+'"'+(stt?'':' style="background:var(--muted)"')+'></span>'+
-      '<span class="time">'+fmtRange(s)+'<small>'+durLabel(Math.round(s.actualMs/60000))+(th&&th.est?' · 推算 2 小时约 '+th.value+' 次':'')+(s.note?' · '+escapeHtml(s.note):'')+'</small></span>'+
-      '<span class="n">'+cnt(s)+'<small>次</small></span></button>';
+      '<span class="time">'+fmtRange(s)+'<small>'+durLabel(Math.round(s.actualMs/60000))+' · 记录 '+n+' 次'+(th&&th.est?' · 推算':'')+(s.note?' · '+escapeHtml(s.note):'')+'</small></span>'+
+      '<span class="n">'+(th?(th.est?'≈ ':'')+th.value:'<span style="font-size:16px;color:var(--muted)">未换算</span>')+'<small>'+(th?'次 / 2 小时':'')+'</small></span></button>';
   }).join('')+'</div>').join('');
   el.querySelectorAll('.row').forEach(r=>r.addEventListener('click', ()=>{ const s=sessions.find(x=>x.id===r.dataset.id); if(s) showResult(s,false); }));
 }
